@@ -245,4 +245,4 @@ app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
 
 if __name__ == "__main__":
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=8790)
+    uvicorn.run(app, host="127.0.0.1", port=8790, access_log=False)
