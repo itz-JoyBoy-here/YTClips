@@ -24,4 +24,4 @@ Opens http://127.0.0.1:8790/ . Needs Python (`py`) and FFmpeg on PATH.
    plus **Download all (zip)**.
 6. Add more segments anytime and download again.
 
-Files land in `data/downloads/`, named from the video title and times.
+Files land in `downloads/<video-title>/`, named from the video title and times.

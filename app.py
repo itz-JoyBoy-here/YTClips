@@ -17,7 +17,7 @@ from fastapi.responses import FileResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 ROOT = Path(__file__).parent
-DATA = ROOT / "data" / "downloads"
+DATA = ROOT / "downloads"
 DATA.mkdir(parents=True, exist_ok=True)
 
 app = FastAPI(title="YTClips")
@@ -25,9 +25,16 @@ jobs = {}          # job_id -> {status, segments:[{start,end,status,file,error}]
 lock = threading.Lock()
 
 
-def slug(text, fallback="video"):
+def slug(text, fallback="video", limit=80):
     s = re.sub(r"[^a-zA-Z0-9]+", "_", str(text or "")).strip("_").lower()
-    return s[:80] or fallback
+    return s[:limit].strip("_") or fallback
+
+
+def title_folder(title):
+    """downloads/<video title, capped at 30 chars>/"""
+    folder = DATA / slug(title, "video", 30)
+    folder.mkdir(parents=True, exist_ok=True)
+    return folder
 
 
 def parse_time(value):
@@ -77,11 +84,12 @@ def download_segment(job_id, index):
         seg = job["segments"][index]
         seg["status"] = "downloading"
     from yt_dlp.utils import download_range_func
-    name = "%s_%ds-%ds" % (slug(job["title"]), int(seg["start"]), int(seg["end"]))
-    out = DATA / (name + ".mp4")
+    folder = title_folder(job["title"])
+    name = "%s_%ds-%ds" % (slug(job["title"], "video", 30), int(seg["start"]), int(seg["end"]))
+    out = folder / (name + ".mp4")
     version = 1
     while out.exists():
-        out = DATA / ("%s_%d.mp4" % (name, version)); version += 1
+        out = folder / ("%s_%d.mp4" % (name, version)); version += 1
     height = job["height"]
     fmt = ("bv*[height<=%d][ext=mp4]+ba[ext=m4a]/b[height<=%d][ext=mp4]/bv*[height<=%d]+ba/b"
            % (height, height, height)) if height else "bv*+ba/b"
@@ -92,12 +100,12 @@ def download_segment(job_id, index):
     try:
         with ydl(opts) as y:
             y.download([job["url"]])
-        found = sorted(DATA.glob(out.stem + ".*"))
+        found = sorted(folder.glob(out.stem + ".*"))
         found = [f for f in found if f.suffix not in (".part", ".ytdl")]
         if not found:
             raise RuntimeError("Download finished but no file was created.")
         with lock:
-            seg["status"] = "done"; seg["file"] = found[0].name
+            seg["status"] = "done"; seg["file"] = folder.name + "/" + found[0].name
     except Exception as e:
         with lock:
             seg["status"] = "error"; seg["error"] = str(e)[-300:]
@@ -142,9 +150,9 @@ def status(job_id: str):
                 "segments": [dict(s) for s in job["segments"]]}
 
 
-@app.get("/file/{name}")
-def file(name: str):
-    p = DATA / Path(name).name
+@app.get("/file/{folder}/{name}")
+def file(folder: str, name: str):
+    p = DATA / Path(folder).name / Path(name).name
     if not p.exists():
         raise HTTPException(404, "File not found.")
     return FileResponse(p, filename=p.name)
@@ -152,19 +160,14 @@ def file(name: str):
 
 @app.get("/download-all/{job_id}")
 def download_all(job_id: str):
+    """No zip: the page downloads each segment file one by one into the
+    same downloads/<title>/ folder on this PC."""
     with lock:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "Job not found.")
-        files = [DATA / s["file"] for s in job["segments"] if s.get("file")]
-    files = [f for f in files if f.exists()]
-    if not files:
-        raise HTTPException(404, "No finished segments yet.")
-    zip_path = DATA / (slug(job["title"]) + "_segments.zip")
-    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:
-        for f in files:
-            z.write(f, f.name)
-    return FileResponse(zip_path, filename=zip_path.name)
+        files = [s["file"] for s in job["segments"] if s.get("file")]
+    return {"folder": "downloads/" + slug(job["title"], "video", 30), "files": files}
 
 
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

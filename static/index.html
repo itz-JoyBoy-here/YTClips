@@ -60,7 +60,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
   <div id="segments"></div>
   <div class="row" style="margin-top:16px">
     <button class="go" id="start">⬇ Start downloading</button>
-    <button id="all" hidden>⬇ Download all (zip)</button>
+    <button id="all" hidden>⬇ Download all</button>
   </div>
 </section>
 </main>
@@ -100,7 +100,7 @@ async function poll(){if(!job)return;try{const s=await req('/status/'+job);
   const cards=[...$('segments').children];
   s.segments.forEach((seg,i)=>{const st=cards[i]&&cards[i].querySelector('.st');if(!st)return;
     st.className='st '+(seg.status==='done'?'done':seg.status==='error'?'error':'');
-    st.innerHTML=seg.status==='done'?'<a href="/file/'+encodeURIComponent(seg.file)+'">⬇ Download segment</a>'
+    st.innerHTML=seg.status==='done'?'<a href="/file/'+seg.file.split('/').map(encodeURIComponent).join('/')+'" download>⬇ Download segment</a>'
       :seg.status==='error'?('Failed: '+(seg.error||'error')):seg.status;});
   if(s.segments.every(x=>x.status==='done'||x.status==='error')){
     clearInterval(timer);$('start').disabled=false;
@@ -108,5 +108,7 @@ async function poll(){if(!job)return;try{const s=await req('/status/'+job);
     $('status').textContent='Done — '+done+'/'+s.segments.length+' segment(s) downloaded. Add more segments and download again anytime.';
     if(done)$('all').hidden=false;}
 }catch(e){}}
-$('all').onclick=()=>{if(job)location.href='/download-all/'+job;};
+$('all').onclick=async()=>{if(!job)return;const r=await req('/download-all/'+job);
+  $('status').textContent='Downloading '+r.files.length+' segment(s) one by one into '+r.folder+'/';
+  for(const f of r.files){const a=document.createElement('a');a.href='/file/'+f.split('/').map(encodeURIComponent).join('/');a.download=f.split('/').pop();document.body.append(a);a.click();a.remove();await new Promise(res=>setTimeout(res,800));}};
 </script></body></html>
