@@ -26,3 +26,17 @@ assert.strictEqual(durText(90),'1 min 30s');
 assert.strictEqual(parseFull('00:25'),null); // half-typed, not 25 seconds
 assert.strictEqual(parseFull('00:25:00'),1500);
 console.log('time input harness: all checks pass');
+
+// Custom mm:ss add: complete mm:ss only, half-typed Start is never 25 seconds.
+assert(html.includes("cust.value.trim().length===5?parseT(cust.value):null"));
+assert(html.includes("const sv=parseFull(card.querySelector('.s').value)"));
+assert.strictEqual(parseT('10:12'),612);
+assert.strictEqual(parseT('10:99'),null);
+// Stopped is a finished state: Start must unlock again after Stop all / Stop one.
+assert(html.includes("['done','error','stopped'].includes(x.status)"));
+// Dead job after server restart: polling stops instead of 404-ing forever.
+assert(html.includes("/not found/i.test(e.message)"));
+// Status/stop attach to the cards actually submitted (empty cards are skipped).
+assert(html.includes('jobCards=submitted'));
+assert(html.includes('jobCards[i]'));
+console.log('stop/poll/custom harness: all checks pass');

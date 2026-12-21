@@ -66,7 +66,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
 </main>
 <script>
 const $=id=>document.getElementById(id);
-let video=null, job=null, timer=null;
+let video=null, job=null, timer=null, jobCards=[];
 const parseT=v=>{const t=String(v).trim();if(!t)return null;const p=t.split(':').map(Number);if(p.length>3||p.some(x=>!isFinite(x)||x<0))return null;if(p.length>1&&p.slice(1).some(x=>x>59))return null;return p.reduce((a,x)=>a*60+x,0);};
 const fmt=s=>{s=Math.round(s||0);return String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
 const digitsToTime=d=>d.length<=2?d:d.length<=4?d.slice(0,2)+':'+d.slice(2):d.slice(0,2)+':'+d.slice(2,4)+':'+d.slice(4,6);
@@ -99,46 +99,50 @@ function addSegment(start='',end=''){const card=document.createElement('div');ca
       else{if(e&&String(e.inputType||'').startsWith('delete')&&d===prevD&&d.length)d=d.slice(0,-1);inp.value=digitsToTime(d);}
       inp.dataset.prev=inp.value;refresh();};});
   refresh();
-  const cust=card.querySelector('.custom');cust.inputMode='numeric';cust.maxLength=5;
-  cust.oninput=()=>{const d=cust.value.replace(/\D/g,'').slice(0,4);cust.value=d.length<=2?d:d.slice(0,2)+':'+d.slice(2);};
-  card.querySelector('.custom-add').onclick=()=>{const add=parseT(cust.value);if(!add){$('status').textContent='Custom time bharo, jaise 10:12 matlab 10 min 12 sec.';cust.focus();return;}
-    const sv=parseT(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle Start time bharo.';return;}
-    const ev=parseT(card.querySelector('.e').value);const base=(ev!=null&&ev>sv)?ev:sv;
+  const cust=card.querySelector('.custom');cust.inputMode='numeric';cust.maxLength=5;cust.dataset.prev='';
+  cust.oninput=e=>{let d=cust.value.replace(/\D/g,'').slice(0,4);const prevD=(cust.dataset.prev||'').replace(/\D/g,'');
+    if(e&&String(e.inputType||'').startsWith('delete')&&d===prevD&&d.length)d=d.slice(0,-1);
+    cust.value=d.length<=2?d:d.slice(0,2)+':'+d.slice(2);cust.dataset.prev=cust.value;};
+  card.querySelector('.custom-add').onclick=()=>{const add=cust.value.trim().length===5?parseT(cust.value):null;if(!add){$('status').textContent='Custom time poora mm:ss bharo, jaise 1012 = 10:12 matlab 10 min 12 sec.';cust.focus();return;}
+    const sv=parseFull(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle poora Start time bharo (hh:mm:ss).';card.querySelector('.s').focus();return;}
+    const ev=parseFull(card.querySelector('.e').value);const base=(ev!=null&&ev>sv)?ev:sv;
     card.querySelector('.e').value=fmt(base+add);card.querySelector('.e').dispatchEvent(new Event('input'));};
   card.querySelector('.remove').onclick=()=>{card.remove();renumber();};
   $('segments').append(card);renumber();}
 $('add').onclick=()=>addSegment();
 $('start').onclick=async()=>{if(!video)return;
   const cards=[...$('segments').children];
-  const segments=[];
+  const segments=[];const submitted=[];
   for(let i=0;i<cards.length;i++){const sv=cards[i].querySelector('.s').value.trim(),ev=cards[i].querySelector('.e').value.trim();
     if(!sv&&!ev)continue;
     const st=parseFull(sv),en=parseFull(ev);
     if(st==null||en==null||en<=st){$('status').textContent='Segment '+(i+1)+' check karo: sahi hh:mm:ss chahiye aur End, Start ke baad hona chahiye.';(st==null?cards[i].querySelector('.s'):cards[i].querySelector('.e')).focus();return;}
     if(video.duration&&en>video.duration){$('status').textContent='Segment '+(i+1)+' ka End video ki length ('+fmt(video.duration)+') se aage hai.';cards[i].querySelector('.e').focus();return;}
-    segments.push({start:sv,end:ev});}
+    segments.push({start:sv,end:ev});submitted.push(cards[i]);}
   if(!segments.length){$('status').textContent='Add at least one segment with start and end time.';return;}
   $('start').disabled=true;$('all').hidden=true;
   try{const r=await req('/download',{url:video.url,title:video.title,height:Number($('height').value),segments});
-    job=r.job;$('status').textContent='Downloading '+segments.length+' segment(s) at '+$('height').value+'p…';
+    job=r.job;jobCards=submitted;$('status').textContent='Downloading '+segments.length+' segment(s) at '+$('height').value+'p…';
     $('stop-all').hidden=false;clearInterval(timer);timer=setInterval(poll,1500);poll();
   }catch(e){$('status').textContent=e.message;$('start').disabled=false;}};
 document.addEventListener('click',async e=>{const b=e.target.closest('.stop-one');if(b&&job){b.disabled=true;try{await req('/stop/'+job+'/'+b.dataset.i,{});poll();}catch(err){$('status').textContent=err.message;}}});
 $('stop-all').onclick=async()=>{if(!job)return;$('stop-all').disabled=true;try{await req('/stop/'+job,{});$('status').textContent='Stopping all segments…';poll();}catch(e){$('status').textContent=e.message;}finally{$('stop-all').disabled=false;}};
 async function poll(){if(!job)return;try{const s=await req('/status/'+job);
-  const cards=[...$('segments').children];
-  s.segments.forEach((seg,i)=>{const st=cards[i]&&cards[i].querySelector('.st');if(!st)return;
+  s.segments.forEach((seg,i)=>{const st=jobCards[i]&&jobCards[i].querySelector('.st');if(!st)return;
     st.className='st '+(seg.status==='done'?'done':seg.status==='error'?'error':'');
     st.innerHTML=(seg.status==='queued'||seg.status==='downloading')?seg.status+' <button type="button" class="stop-one" data-i="'+i+'">⏹ Stop</button>'
       :seg.status==='stopped'?'Stopped'
       :seg.status==='done'?'<a href="#" class="saved" data-folder="'+seg.file.split('/')[0]+'" title="Saved in downloads/'+seg.file+'">✓ Saved in downloads/'+seg.file.split('/')[0]+'/ — open folder</a>'
       :seg.status==='error'?('Failed: '+(seg.error||'error')):seg.status;});
-  if(s.segments.every(x=>x.status==='done'||x.status==='error')){
+  if(s.segments.every(x=>['done','error','stopped'].includes(x.status))){
     clearInterval(timer);$('start').disabled=false;$('stop-all').hidden=true;
     const done=s.segments.filter(x=>x.status==='done').length;
-    $('status').textContent='Done — '+done+'/'+s.segments.length+' segment(s) saved in downloads/'+(s.segments.find(x=>x.file)||{file:''}).file.split('/')[0]+'/. Add more segments and download again anytime.';
+    const stopped=s.segments.filter(x=>x.status==='stopped').length;
+    const failed=s.segments.filter(x=>x.status==='error').length;
+    const folder=(s.segments.find(x=>x.file)||{file:''}).file.split('/')[0];
+    $('status').textContent='Finished — '+done+'/'+s.segments.length+' segment(s) saved'+(folder?' in downloads/'+folder+'/':'')+(stopped?', '+stopped+' stopped':'')+(failed?', '+failed+' failed':'')+'. Add more segments and download again anytime.';
     if(done)$('all').hidden=false;}
-}catch(e){}}
+}catch(e){if(/not found/i.test(e.message)){clearInterval(timer);job=null;jobCards=[];$('start').disabled=false;$('stop-all').hidden=true;$('status').textContent='Server restart ho gaya, purana job khatam. Segments dobara Start downloading se chalao.';}}}
 document.addEventListener('click',async e=>{const a=e.target.closest('.saved');if(!a)return;e.preventDefault();
   try{const r=await req('/open-folder/'+encodeURIComponent(a.dataset.folder),{});
     $('status').textContent=r.opened?('Folder opened: '+r.folder+'/'):('Saved in '+r.folder+'/');}catch(err){$('status').textContent=err.message;}});
