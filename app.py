@@ -1,0 +1,174 @@
+"""YTClips - download only the segments you want from a long YouTube stream.
+
+Paste a link, see the resolutions that video actually offers, add as many
+start/end segment cards as you like, download just those parts (never the
+whole 6-hour / 40 GB stream), then save each segment or all of them as zip.
+"""
+import json
+import re
+import threading
+import time
+import uuid
+import zipfile
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.staticfiles import StaticFiles
+
+ROOT = Path(__file__).parent
+DATA = ROOT / "data" / "downloads"
+DATA.mkdir(parents=True, exist_ok=True)
+
+app = FastAPI(title="YTClips")
+jobs = {}          # job_id -> {status, segments:[{start,end,status,file,error}], title, url, height}
+lock = threading.Lock()
+
+
+def slug(text, fallback="video"):
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", str(text or "")).strip("_").lower()
+    return s[:80] or fallback
+
+
+def parse_time(value):
+    """Accept seconds, mm:ss or hh:mm:ss."""
+    if isinstance(value, (int, float)):
+        return float(value)
+    parts = str(value).strip().split(":")
+    if not parts or len(parts) > 3:
+        raise ValueError("Use hh:mm:ss")
+    total = 0.0
+    for p in parts:
+        total = total * 60 + float(p)
+    return total
+
+
+def ydl(opts):
+    import yt_dlp
+    return yt_dlp.YoutubeDL(opts)
+
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return (ROOT / "static" / "index.html").read_text(encoding="utf-8")
+
+
+@app.post("/info")
+def info(body: dict):
+    url = str(body.get("url") or "").strip()
+    if not url:
+        raise HTTPException(400, "Paste a YouTube link first.")
+    try:
+        with ydl({"skip_download": True, "quiet": True, "no_warnings": True}) as y:
+            meta = y.extract_info(url, download=False)
+    except Exception as e:
+        raise HTTPException(400, "Could not read this video: %s" % str(e)[-300:])
+    heights = sorted({f.get("height") for f in meta.get("formats") or []
+                      if f.get("height") and f.get("vcodec") not in (None, "none")}, reverse=True)
+    return {"title": meta.get("title") or "", "duration": meta.get("duration") or 0,
+            "channel": meta.get("channel") or meta.get("uploader") or "",
+            "thumbnail": meta.get("thumbnail") or "",
+            "heights": heights}
+
+
+def download_segment(job_id, index):
+    with lock:
+        job = jobs[job_id]
+        seg = job["segments"][index]
+        seg["status"] = "downloading"
+    from yt_dlp.utils import download_range_func
+    name = "%s_%ds-%ds" % (slug(job["title"]), int(seg["start"]), int(seg["end"]))
+    out = DATA / (name + ".mp4")
+    version = 1
+    while out.exists():
+        out = DATA / ("%s_%d.mp4" % (name, version)); version += 1
+    height = job["height"]
+    fmt = ("bv*[height<=%d][ext=mp4]+ba[ext=m4a]/b[height<=%d][ext=mp4]/bv*[height<=%d]+ba/b"
+           % (height, height, height)) if height else "bv*+ba/b"
+    opts = {"format": fmt, "merge_output_format": "mp4", "quiet": True, "no_warnings": True,
+            "outtmpl": str(out.with_suffix(".%(ext)s")),
+            "download_ranges": download_range_func(None, [(seg["start"], seg["end"])]),
+            "force_keyframes_at_cuts": True}
+    try:
+        with ydl(opts) as y:
+            y.download([job["url"]])
+        found = sorted(DATA.glob(out.stem + ".*"))
+        found = [f for f in found if f.suffix not in (".part", ".ytdl")]
+        if not found:
+            raise RuntimeError("Download finished but no file was created.")
+        with lock:
+            seg["status"] = "done"; seg["file"] = found[0].name
+    except Exception as e:
+        with lock:
+            seg["status"] = "error"; seg["error"] = str(e)[-300:]
+
+
+@app.post("/download")
+def download(body: dict):
+    url = str(body.get("url") or "").strip()
+    title = str(body.get("title") or "video")
+    height = body.get("height")
+    height = int(height) if height else None
+    raw = body.get("segments") or []
+    if not url or not raw:
+        raise HTTPException(400, "Add at least one segment with start and end time.")
+    segments = []
+    for item in raw:
+        try:
+            start, end = parse_time(item["start"]), parse_time(item["end"])
+        except Exception:
+            raise HTTPException(400, "Segment times must be hh:mm:ss, end after start.")
+        if start < 0 or end <= start:
+            raise HTTPException(400, "Each segment needs end after start.")
+        segments.append({"start": start, "end": end, "status": "queued", "file": None, "error": None})
+    job_id = uuid.uuid4().hex
+    with lock:
+        jobs[job_id] = {"url": url, "title": title, "height": height,
+                        "segments": segments, "created": time.time()}
+    def run():
+        for i in range(len(segments)):
+            download_segment(job_id, i)
+    threading.Thread(target=run, daemon=True).start()
+    return {"job": job_id}
+
+
+@app.get("/status/{job_id}")
+def status(job_id: str):
+    with lock:
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found.")
+        return {"title": job["title"], "height": job["height"],
+                "segments": [dict(s) for s in job["segments"]]}
+
+
+@app.get("/file/{name}")
+def file(name: str):
+    p = DATA / Path(name).name
+    if not p.exists():
+        raise HTTPException(404, "File not found.")
+    return FileResponse(p, filename=p.name)
+
+
+@app.get("/download-all/{job_id}")
+def download_all(job_id: str):
+    with lock:
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found.")
+        files = [DATA / s["file"] for s in job["segments"] if s.get("file")]
+    files = [f for f in files if f.exists()]
+    if not files:
+        raise HTTPException(404, "No finished segments yet.")
+    zip_path = DATA / (slug(job["title"]) + "_segments.zip")
+    with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_STORED) as z:
+        for f in files:
+            z.write(f, f.name)
+    return FileResponse(zip_path, filename=zip_path.name)
+
+
+app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8790)

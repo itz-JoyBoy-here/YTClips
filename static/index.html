@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>YTClips — download only the segments you want</title>
+<style>
+:root{--bg:#0b0912;--panel:#171320;--line:#30263e;--pink:#ff4ba5;--cyan:#58e8f7;--lime:#d4fb58;--white:#fbf6ff;--muted:#a99db7}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--white);font:15px/1.5 'Segoe UI',sans-serif}
+main{max-width:880px;margin:0 auto;padding:36px 20px 60px}
+h1{font-size:42px;margin:0}h1 em{color:var(--pink);font-style:normal}
+.sub{color:var(--muted);margin:6px 0 26px}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:22px;margin:18px 0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+input,select{background:#100c17;border:1px solid var(--line);border-radius:9px;padding:12px;color:var(--white);font:inherit}
+#url{flex:1;min-width:280px}
+button{cursor:pointer;background:#241c31;border:1px solid #40304f;color:var(--white);padding:12px 18px;border-radius:9px;font:inherit;font-weight:700}
+button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
+.primary{background:var(--pink);border-color:var(--pink);color:#1c0714}
+.go{background:linear-gradient(90deg,var(--cyan),var(--lime));border:none;color:#10240a}
+#video-info{display:none;gap:16px;align-items:center;margin-top:16px}
+#video-info img{width:200px;border-radius:10px}
+#video-info b{font-size:17px;display:block}
+#video-info small{color:var(--muted)}
+.seg{display:flex;gap:10px;align-items:center;background:#100d18;border:1px solid var(--line);border-radius:12px;padding:14px;margin:10px 0;flex-wrap:wrap}
+.seg .num{font-weight:800;color:var(--cyan);min-width:86px}
+.seg label{color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:4px}
+.seg input{width:130px;text-align:center}
+.seg .st{margin-left:auto;font-size:13px;color:var(--muted)}
+.seg .st.done{color:#4ade80;font-weight:700}.seg .st.error{color:#ff6b6b}
+.seg a{color:var(--lime);font-weight:800;text-decoration:none}
+.remove{padding:8px 12px}
+#status{color:var(--muted);min-height:22px;margin-top:10px}
+.hint{color:var(--muted);font-size:13px}
+</style></head><body><main>
+<h1>YT<em>Clips</em></h1>
+<p class="sub">Paste a long stream link, add the segments you want, download only those parts. No 40 GB full stream.</p>
+
+<section class="panel">
+  <div class="row">
+    <input id="url" type="url" placeholder="Paste a YouTube stream / video link">
+    <button class="primary" id="check">Check video</button>
+  </div>
+  <div id="video-info">
+    <img id="thumb" alt="">
+    <div><b id="vtitle"></b><small id="vmeta"></small>
+      <div class="row" style="margin-top:10px">
+        <label class="hint">Resolution
+          <select id="height"></select>
+        </label>
+      </div>
+    </div>
+  </div>
+  <div id="status" role="status"></div>
+</section>
+
+<section class="panel" id="segments-panel" hidden>
+  <div class="row" style="justify-content:space-between">
+    <b>Segments</b>
+    <button id="add">＋ Add segment</button>
+  </div>
+  <p class="hint">Times as hh:mm:ss. Add as many cards as you want. Only these parts download.</p>
+  <div id="segments"></div>
+  <div class="row" style="margin-top:16px">
+    <button class="go" id="start">⬇ Start downloading</button>
+    <button id="all" hidden>⬇ Download all (zip)</button>
+  </div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let video=null, job=null, timer=null;
+const fmt=s=>{s=Math.round(s||0);return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
+async function req(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.detail||'Request failed');return d;}
+$('check').onclick=async()=>{const url=$('url').value.trim();if(!url){$('status').textContent='Paste a YouTube link first.';return;}
+  $('check').disabled=true;$('status').textContent='Reading video…';
+  try{video=await req('/info',{url});video.url=url;
+    $('thumb').src=video.thumbnail;$('vtitle').textContent=video.title;
+    $('vmeta').textContent=video.channel+' · '+fmt(video.duration)+' long';
+    const sel=$('height');sel.replaceChildren();
+    (video.heights.length?video.heights:[1080]).forEach(h=>{const o=document.createElement('option');o.value=h;o.textContent=h+'p'+(h>=2160?' (4K)':h===1440?' (2K)':'');sel.append(o);});
+    sel.value=video.heights.includes(1080)?1080:sel.options[0].value;
+    $('video-info').style.display='flex';$('segments-panel').hidden=false;
+    if(!$('segments').children.length)addSegment();
+    $('status').textContent='Video ready. Add your segments, then Start downloading.';
+  }catch(e){$('status').textContent=e.message;}finally{$('check').disabled=false;}};
+function renumber(){[...$('segments').children].forEach((c,i)=>c.querySelector('.num').textContent='Segment '+(i+1));}
+function addSegment(start='',end=''){const card=document.createElement('div');card.className='seg';
+  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="0:00:00" value="'+start+'"></label><label>End (hh:mm:ss)<input class="e" placeholder="0:02:00" value="'+end+'"></label><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
+  card.querySelector('.remove').onclick=()=>{card.remove();renumber();};
+  $('segments').append(card);renumber();}
+$('add').onclick=()=>addSegment();
+$('start').onclick=async()=>{if(!video)return;
+  const segments=[...$('segments').children].map(c=>({start:c.querySelector('.s').value.trim(),end:c.querySelector('.e').value.trim()}))
+    .filter(s=>s.start&&s.end);
+  if(!segments.length){$('status').textContent='Add at least one segment with start and end time.';return;}
+  $('start').disabled=true;$('all').hidden=true;
+  try{const r=await req('/download',{url:video.url,title:video.title,height:Number($('height').value),segments});
+    job=r.job;$('status').textContent='Downloading '+segments.length+' segment(s) at '+$('height').value+'p…';
+    clearInterval(timer);timer=setInterval(poll,1500);poll();
+  }catch(e){$('status').textContent=e.message;$('start').disabled=false;}};
+async function poll(){if(!job)return;try{const s=await req('/status/'+job);
+  const cards=[...$('segments').children];
+  s.segments.forEach((seg,i)=>{const st=cards[i]&&cards[i].querySelector('.st');if(!st)return;
+    st.className='st '+(seg.status==='done'?'done':seg.status==='error'?'error':'');
+    st.innerHTML=seg.status==='done'?'<a href="/file/'+encodeURIComponent(seg.file)+'">⬇ Download segment</a>'
+      :seg.status==='error'?('Failed: '+(seg.error||'error')):seg.status;});
+  if(s.segments.every(x=>x.status==='done'||x.status==='error')){
+    clearInterval(timer);$('start').disabled=false;
+    const done=s.segments.filter(x=>x.status==='done').length;
+    $('status').textContent='Done — '+done+'/'+s.segments.length+' segment(s) downloaded. Add more segments and download again anytime.';
+    if(done)$('all').hidden=false;}
+}catch(e){}}
+$('all').onclick=()=>{if(job)location.href='/download-all/'+job;};
+</script></body></html>
