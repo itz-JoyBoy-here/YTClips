@@ -105,7 +105,7 @@ def download_segment(job_id, index):
             "progress_hooks": [hook], "retries": 3, "fragment_retries": 3,
             "outtmpl": str(out.with_suffix(".%(ext)s")),
             "download_ranges": download_range_func(None, [(seg["start"], seg["end"])]),
-            "force_keyframes_at_cuts": True}
+            "force_keyframes_at_cuts": False}
     try:
         for attempt in range(2):
             try:
@@ -127,7 +127,7 @@ def download_segment(job_id, index):
             if seg.get("cancel") or job.get("cancel"):
                 seg["status"] = "stopped"; seg["error"] = None
             else:
-                seg["status"] = "error"; seg["error"] = str(e)[-300:]
+                seg["status"] = "error"; seg["error"] = re.sub(r"\x1b\[[0-9;]*m", "", str(e))[-300:]
 
 
 @app.post("/download")
