@@ -100,15 +100,19 @@ async function poll(){if(!job)return;try{const s=await req('/status/'+job);
   const cards=[...$('segments').children];
   s.segments.forEach((seg,i)=>{const st=cards[i]&&cards[i].querySelector('.st');if(!st)return;
     st.className='st '+(seg.status==='done'?'done':seg.status==='error'?'error':'');
-    st.innerHTML=seg.status==='done'?'<a href="/file/'+seg.file.split('/').map(encodeURIComponent).join('/')+'" download>⬇ Download segment</a>'
+    st.innerHTML=seg.status==='done'?'<a href="#" class="saved" data-folder="'+seg.file.split('/')[0]+'" title="Saved in downloads/'+seg.file+'">✓ Saved in downloads/'+seg.file.split('/')[0]+'/ — open folder</a>'
       :seg.status==='error'?('Failed: '+(seg.error||'error')):seg.status;});
   if(s.segments.every(x=>x.status==='done'||x.status==='error')){
     clearInterval(timer);$('start').disabled=false;
     const done=s.segments.filter(x=>x.status==='done').length;
-    $('status').textContent='Done — '+done+'/'+s.segments.length+' segment(s) downloaded. Add more segments and download again anytime.';
+    $('status').textContent='Done — '+done+'/'+s.segments.length+' segment(s) saved in downloads/'+(s.segments.find(x=>x.file)||{file:''}).file.split('/')[0]+'/. Add more segments and download again anytime.';
     if(done)$('all').hidden=false;}
 }catch(e){}}
+document.addEventListener('click',async e=>{const a=e.target.closest('.saved');if(!a)return;e.preventDefault();
+  try{const r=await req('/open-folder/'+encodeURIComponent(a.dataset.folder),{});
+    $('status').textContent=r.opened?('Folder opened: '+r.folder+'/'):('Saved in '+r.folder+'/');}catch(err){$('status').textContent=err.message;}});
 $('all').onclick=async()=>{if(!job)return;const r=await req('/download-all/'+job);
-  $('status').textContent='Downloading '+r.files.length+' segment(s) one by one into '+r.folder+'/';
-  for(const f of r.files){const a=document.createElement('a');a.href='/file/'+f.split('/').map(encodeURIComponent).join('/');a.download=f.split('/').pop();document.body.append(a);a.click();a.remove();await new Promise(res=>setTimeout(res,800));}};
+  const folder=r.folder.split('/')[1];
+  let opened=false;try{opened=(await req('/open-folder/'+encodeURIComponent(folder),{})).opened;}catch(e){}
+  $('status').textContent='All '+r.files.length+' segment(s) saved one by one in '+r.folder+'/ — no zip, no duplicate browser copies.'+(opened?' Folder opened.':'');};
 </script></body></html>

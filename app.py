@@ -2,14 +2,15 @@
 
 Paste a link, see the resolutions that video actually offers, add as many
 start/end segment cards as you like, download just those parts (never the
-whole 6-hour / 40 GB stream), then save each segment or all of them as zip.
+whole 6-hour / 40 GB stream), each segment saves straight into downloads/<video title>/ on this PC.
 """
-import json
+import os
+import subprocess
+import sys
 import re
 import threading
 import time
 import uuid
-import zipfile
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -160,14 +161,35 @@ def file(folder: str, name: str):
 
 @app.get("/download-all/{job_id}")
 def download_all(job_id: str):
-    """No zip: the page downloads each segment file one by one into the
-    same downloads/<title>/ folder on this PC."""
+    """No zip and no browser re-download: every segment was already saved
+    one by one into downloads/<title>/ on this PC while downloading.
+    This just reports that folder and its files so the page can open it."""
     with lock:
         job = jobs.get(job_id)
         if not job:
             raise HTTPException(404, "Job not found.")
         files = [s["file"] for s in job["segments"] if s.get("file")]
     return {"folder": "downloads/" + slug(job["title"], "video", 30), "files": files}
+
+
+@app.post("/open-folder/{folder}")
+def open_folder(folder: str):
+    """Open downloads/<folder>/ in the file manager (Explorer on Windows)."""
+    p = DATA / Path(folder).name
+    if not p.is_dir():
+        raise HTTPException(404, "Folder not found.")
+    opened = False
+    try:
+        if sys.platform.startswith("win"):
+            os.startfile(p)  # noqa: S606 - local app, folder under downloads/
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", str(p)])
+        else:
+            subprocess.Popen(["xdg-open", str(p)])
+        opened = True
+    except Exception:
+        opened = False
+    return {"folder": "downloads/" + p.name, "opened": opened}
 
 
 app.mount("/static", StaticFiles(directory=ROOT / "static"), name="static")

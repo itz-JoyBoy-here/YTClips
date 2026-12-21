@@ -20,8 +20,10 @@ Opens http://127.0.0.1:8790/ . Needs Python (`py`) and FFmpeg on PATH.
 3. Press **＋ Add segment** as many times as you want; each card has
    Start and End (hh:mm:ss).
 4. **Start downloading** — only those parts download, one by one.
-5. Each finished segment gets its own **Download segment** button,
-   plus **Download all (zip)**.
+5. Each finished segment is saved straight into `downloads/<video-title>/`
+   (title capped at 30 characters) and shows **✓ Saved — open folder**.
+   **Download all** opens that same folder with every segment in it —
+   no zip and no duplicate copies in the browser's Downloads folder.
 6. Add more segments anytime and download again.
 
 Files land in `downloads/<video-title>/`, named from the video title and times.
