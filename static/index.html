@@ -86,6 +86,9 @@ function renumber(){[...$('segments').children].forEach((c,i)=>c.querySelector('
 function addSegment(start='',end=''){const card=document.createElement('div');card.className='seg';
   card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="0:00:00" value="'+start+'"></label><span class="quick"><button type="button" data-add="30">+30s</button><button type="button" data-add="60">+1min</button><button type="button" data-add="120">+2min</button><button type="button" data-add="180">+3min</button></span><label>End (hh:mm:ss)<input class="e" placeholder="0:02:00" value="'+end+'"></label><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
   card.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const sv=parseT(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle Start time bharo, phir +30s / +1min dabao.';card.querySelector('.s').focus();return;}const ev=parseT(card.querySelector('.e').value);const base=(ev!=null&&ev>sv)?ev:sv;card.querySelector('.e').value=fmt(base+Number(b.dataset.add));});
+  card.querySelectorAll('.s,.e').forEach(inp=>{inp.inputMode='numeric';inp.maxLength=8;
+    inp.oninput=()=>{const d=inp.value.replace(/\D/g,'').slice(0,6);
+      inp.value=d.length<=2?d:d.length<=4?d.slice(0,2)+':'+d.slice(2):d.slice(0,2)+':'+d.slice(2,4)+':'+d.slice(4);};});
   card.querySelector('.remove').onclick=()=>{card.remove();renumber();};
   $('segments').append(card);renumber();}
 $('add').onclick=()=>addSegment();
