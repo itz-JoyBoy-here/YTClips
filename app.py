@@ -45,9 +45,12 @@ def parse_time(value):
     parts = str(value).strip().split(":")
     if not parts or len(parts) > 3:
         raise ValueError("Use hh:mm:ss")
+    nums = [float(p) for p in parts]
+    if any(n < 0 for n in nums) or (len(nums) > 1 and any(n > 59 for n in nums[1:])):
+        raise ValueError("Minutes/seconds must be under 60")
     total = 0.0
-    for p in parts:
-        total = total * 60 + float(p)
+    for n in nums:
+        total = total * 60 + n
     return total
 
 

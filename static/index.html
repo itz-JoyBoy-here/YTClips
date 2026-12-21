@@ -23,7 +23,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
 .seg .num{font-weight:800;color:var(--cyan);min-width:86px}
 .seg label{color:var(--muted);font-size:12px;display:flex;flex-direction:column;gap:4px}
 .seg input{width:130px;text-align:center}
-.seg .st{margin-left:auto;font-size:13px;color:var(--muted)}
+.seg .dur{color:var(--lime);font-size:13px;font-weight:700}.seg input.bad{border-color:#ff6b6b}.seg .st{margin-left:auto;font-size:13px;color:var(--muted)}
 .seg .st.done{color:#4ade80;font-weight:700}.seg .st.error{color:#ff6b6b}
 .seg a{color:var(--lime);font-weight:800;text-decoration:none}
 .remove{padding:8px 12px}.quick{display:inline-flex;gap:6px;align-self:flex-end}.quick button{padding:9px 11px;font-size:13px}
@@ -56,7 +56,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
     <b>Segments</b>
     <button id="add">＋ Add segment</button>
   </div>
-  <p class="hint">Times as hh:mm:ss. Add as many cards as you want. Only these parts download.</p>
+  <p class="hint">Type only numbers — colons come automatically (002500 becomes 00:25:00). Add as many cards as you want. Only these parts download.</p>
   <div id="segments"></div>
   <div class="row" style="margin-top:16px">
     <button class="go" id="start">⬇ Start downloading</button>
@@ -67,8 +67,12 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
 <script>
 const $=id=>document.getElementById(id);
 let video=null, job=null, timer=null;
-const parseT=v=>{const p=String(v).trim().split(':').map(Number);if(!p.length||p.length>3||p.some(x=>!isFinite(x)||x<0))return null;return p.reduce((a,x)=>a*60+x,0);};
-const fmt=s=>{s=Math.round(s||0);return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
+const parseT=v=>{const t=String(v).trim();if(!t)return null;const p=t.split(':').map(Number);if(p.length>3||p.some(x=>!isFinite(x)||x<0))return null;if(p.length>1&&p.slice(1).some(x=>x>59))return null;return p.reduce((a,x)=>a*60+x,0);};
+const fmt=s=>{s=Math.round(s||0);return String(Math.floor(s/3600)).padStart(2,'0')+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
+const digitsToTime=d=>d.length<=2?d:d.length<=4?d.slice(0,2)+':'+d.slice(2):d.slice(0,2)+':'+d.slice(2,4)+':'+d.slice(4,6);
+const normalizePasted=v=>{const p=String(v).trim().split(':').map(x=>x.replace(/\D/g,''));if(p.length<2||p.length>3||p.some(x=>!x))return digitsToTime(String(v).replace(/\D/g,'').slice(0,6));const q=p.length===2?['00',p[0],p[1]]:p;return q.map(x=>x.padStart(2,'0').slice(-2)).join(':');};
+const parseFull=v=>String(v).trim().length===8?parseT(v):null;
+const durText=s=>s<60?Math.round(s)+'s':Math.floor(s/60)+' min'+(Math.round(s%60)?' '+Math.round(s%60)+'s':'');
 async function req(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.detail||'Request failed');return d;}
 $('check').onclick=async()=>{const url=$('url').value.trim();if(!url){$('status').textContent='Paste a YouTube link first.';return;}
   $('check').disabled=true;$('status').textContent='Reading video…';
@@ -84,17 +88,29 @@ $('check').onclick=async()=>{const url=$('url').value.trim();if(!url){$('status'
   }catch(e){$('status').textContent=e.message;}finally{$('check').disabled=false;}};
 function renumber(){[...$('segments').children].forEach((c,i)=>c.querySelector('.num').textContent='Segment '+(i+1));}
 function addSegment(start='',end=''){const card=document.createElement('div');card.className='seg';
-  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="0:00:00" value="'+start+'"></label><span class="quick"><button type="button" data-add="30">+30s</button><button type="button" data-add="60">+1min</button><button type="button" data-add="120">+2min</button><button type="button" data-add="180">+3min</button></span><label>End (hh:mm:ss)<input class="e" placeholder="0:02:00" value="'+end+'"></label><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
-  card.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const sv=parseT(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle Start time bharo, phir +30s / +1min dabao.';card.querySelector('.s').focus();return;}const ev=parseT(card.querySelector('.e').value);const base=(ev!=null&&ev>sv)?ev:sv;card.querySelector('.e').value=fmt(base+Number(b.dataset.add));});
-  card.querySelectorAll('.s,.e').forEach(inp=>{inp.inputMode='numeric';inp.maxLength=8;
-    inp.oninput=()=>{const d=inp.value.replace(/\D/g,'').slice(0,6);
-      inp.value=d.length<=2?d:d.length<=4?d.slice(0,2)+':'+d.slice(2):d.slice(0,2)+':'+d.slice(2,4)+':'+d.slice(4);};});
+  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="00:00:00" value="'+start+'"></label><span class="quick"><button type="button" data-add="30">+30s</button><button type="button" data-add="60">+1min</button><button type="button" data-add="120">+2min</button><button type="button" data-add="180">+3min</button></span><label>End (hh:mm:ss)<input class="e" placeholder="00:02:00" value="'+end+'"></label><span class="dur"></span><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
+  const refresh=()=>{const si=card.querySelector('.s'),ei=card.querySelector('.e'),sv=parseFull(si.value),ev=parseFull(ei.value);
+    si.classList.toggle('bad',si.value.length===8&&sv==null);ei.classList.toggle('bad',ei.value.length===8&&(ev==null||(sv!=null&&ev<=sv)));
+    card.querySelector('.dur').textContent=(sv!=null&&ev!=null&&ev>sv)?('= '+durText(ev-sv)):'';};
+  card.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const sv=parseFull(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle sahi Start time bharo (jaise 002500 = 00:25:00), phir +30s / +1min dabao.';card.querySelector('.s').focus();return;}const ev=parseFull(card.querySelector('.e').value);const base=(ev!=null&&ev>sv)?ev:sv;card.querySelector('.e').value=fmt(base+Number(b.dataset.add));refresh();});
+  card.querySelectorAll('.s,.e').forEach(inp=>{inp.inputMode='numeric';inp.maxLength=8;inp.dataset.prev=inp.value;
+    inp.oninput=e=>{let d=inp.value.replace(/\D/g,'').slice(0,6);const prevD=(inp.dataset.prev||'').replace(/\D/g,'');
+      if(e&&e.inputType==='insertFromPaste'&&inp.value.includes(':'))inp.value=normalizePasted(inp.value);
+      else{if(e&&String(e.inputType||'').startsWith('delete')&&d===prevD&&d.length)d=d.slice(0,-1);inp.value=digitsToTime(d);}
+      inp.dataset.prev=inp.value;refresh();};});
+  refresh();
   card.querySelector('.remove').onclick=()=>{card.remove();renumber();};
   $('segments').append(card);renumber();}
 $('add').onclick=()=>addSegment();
 $('start').onclick=async()=>{if(!video)return;
-  const segments=[...$('segments').children].map(c=>({start:c.querySelector('.s').value.trim(),end:c.querySelector('.e').value.trim()}))
-    .filter(s=>s.start&&s.end);
+  const cards=[...$('segments').children];
+  const segments=[];
+  for(let i=0;i<cards.length;i++){const sv=cards[i].querySelector('.s').value.trim(),ev=cards[i].querySelector('.e').value.trim();
+    if(!sv&&!ev)continue;
+    const st=parseFull(sv),en=parseFull(ev);
+    if(st==null||en==null||en<=st){$('status').textContent='Segment '+(i+1)+' check karo: sahi hh:mm:ss chahiye aur End, Start ke baad hona chahiye.';(st==null?cards[i].querySelector('.s'):cards[i].querySelector('.e')).focus();return;}
+    if(video.duration&&en>video.duration){$('status').textContent='Segment '+(i+1)+' ka End video ki length ('+fmt(video.duration)+') se aage hai.';cards[i].querySelector('.e').focus();return;}
+    segments.push({start:sv,end:ev});}
   if(!segments.length){$('status').textContent='Add at least one segment with start and end time.';return;}
   $('start').disabled=true;$('all').hidden=true;
   try{const r=await req('/download',{url:video.url,title:video.title,height:Number($('height').value),segments});
