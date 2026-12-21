@@ -26,7 +26,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
 .seg .st{margin-left:auto;font-size:13px;color:var(--muted)}
 .seg .st.done{color:#4ade80;font-weight:700}.seg .st.error{color:#ff6b6b}
 .seg a{color:var(--lime);font-weight:800;text-decoration:none}
-.remove{padding:8px 12px}
+.remove{padding:8px 12px}.quick{display:inline-flex;gap:6px;align-self:flex-end}.quick button{padding:9px 11px;font-size:13px}
 #status{color:var(--muted);min-height:22px;margin-top:10px}
 .hint{color:var(--muted);font-size:13px}
 </style></head><body><main>
@@ -67,6 +67,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
 <script>
 const $=id=>document.getElementById(id);
 let video=null, job=null, timer=null;
+const parseT=v=>{const p=String(v).trim().split(':').map(Number);if(!p.length||p.length>3||p.some(x=>!isFinite(x)||x<0))return null;return p.reduce((a,x)=>a*60+x,0);};
 const fmt=s=>{s=Math.round(s||0);return Math.floor(s/3600)+':'+String(Math.floor(s%3600/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');};
 async function req(path,body){const r=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.detail||'Request failed');return d;}
 $('check').onclick=async()=>{const url=$('url').value.trim();if(!url){$('status').textContent='Paste a YouTube link first.';return;}
@@ -83,7 +84,8 @@ $('check').onclick=async()=>{const url=$('url').value.trim();if(!url){$('status'
   }catch(e){$('status').textContent=e.message;}finally{$('check').disabled=false;}};
 function renumber(){[...$('segments').children].forEach((c,i)=>c.querySelector('.num').textContent='Segment '+(i+1));}
 function addSegment(start='',end=''){const card=document.createElement('div');card.className='seg';
-  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="0:00:00" value="'+start+'"></label><label>End (hh:mm:ss)<input class="e" placeholder="0:02:00" value="'+end+'"></label><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
+  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="0:00:00" value="'+start+'"></label><span class="quick"><button type="button" data-add="30">+30s</button><button type="button" data-add="60">+1min</button><button type="button" data-add="120">+2min</button><button type="button" data-add="180">+3min</button></span><label>End (hh:mm:ss)<input class="e" placeholder="0:02:00" value="'+end+'"></label><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
+  card.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const sv=parseT(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle Start time bharo, phir +30s / +1min dabao.';card.querySelector('.s').focus();return;}card.querySelector('.e').value=fmt(sv+Number(b.dataset.add));});
   card.querySelector('.remove').onclick=()=>{card.remove();renumber();};
   $('segments').append(card);renumber();}
 $('add').onclick=()=>addSegment();
