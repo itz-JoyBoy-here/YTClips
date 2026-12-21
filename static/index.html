@@ -26,7 +26,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
 .seg .dur{color:var(--lime);font-size:13px;font-weight:700}.seg input.bad{border-color:#ff6b6b}.seg .st{margin-left:auto;font-size:13px;color:var(--muted)}
 .seg .st.done{color:#4ade80;font-weight:700}.seg .st.error{color:#ff6b6b}
 .seg a{color:var(--lime);font-weight:800;text-decoration:none}
-.remove{padding:8px 12px}.quick{display:inline-flex;gap:6px;align-self:flex-end}.quick button{padding:9px 11px;font-size:13px}
+.remove{padding:8px 12px}.quick{display:inline-flex;gap:6px;align-self:flex-end}.quick button{padding:9px 11px;font-size:13px}.quick .custom{width:76px;text-align:center;padding:9px 6px}
 #status{color:var(--muted);min-height:22px;margin-top:10px}
 .hint{color:var(--muted);font-size:13px}
 </style></head><body><main>
@@ -60,7 +60,7 @@ button:hover{border-color:var(--pink)}button:disabled{opacity:.5;cursor:wait}
   <div id="segments"></div>
   <div class="row" style="margin-top:16px">
     <button class="go" id="start">⬇ Start downloading</button>
-    <button id="all" hidden>⬇ Download all</button>
+    <button id="stop-all" hidden>⏹ Stop all</button><button id="all" hidden>⬇ Download all</button>
   </div>
 </section>
 </main>
@@ -88,7 +88,7 @@ $('check').onclick=async()=>{const url=$('url').value.trim();if(!url){$('status'
   }catch(e){$('status').textContent=e.message;}finally{$('check').disabled=false;}};
 function renumber(){[...$('segments').children].forEach((c,i)=>c.querySelector('.num').textContent='Segment '+(i+1));}
 function addSegment(start='',end=''){const card=document.createElement('div');card.className='seg';
-  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="00:00:00" value="'+start+'"></label><span class="quick"><button type="button" data-add="30">+30s</button><button type="button" data-add="60">+1min</button><button type="button" data-add="120">+2min</button><button type="button" data-add="180">+3min</button></span><label>End (hh:mm:ss)<input class="e" placeholder="00:02:00" value="'+end+'"></label><span class="dur"></span><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
+  card.innerHTML='<span class="num"></span><label>Start (hh:mm:ss)<input class="s" placeholder="00:00:00" value="'+start+'"></label><span class="quick"><button type="button" data-add="30">+30s</button><button type="button" data-add="60">+1min</button><button type="button" data-add="120">+2min</button><button type="button" data-add="180">+3min</button><input class="custom" placeholder="mm:ss" title="Type minutes:seconds, e.g. 10:12, then press + Add"><button type="button" class="custom-add">+ Add</button></span><label>End (hh:mm:ss)<input class="e" placeholder="00:02:00" value="'+end+'"></label><span class="dur"></span><span class="st"></span><button class="remove" title="Remove segment">✕</button>';
   const refresh=()=>{const si=card.querySelector('.s'),ei=card.querySelector('.e'),sv=parseFull(si.value),ev=parseFull(ei.value);
     si.classList.toggle('bad',si.value.length===8&&sv==null);ei.classList.toggle('bad',ei.value.length===8&&(ev==null||(sv!=null&&ev<=sv)));
     card.querySelector('.dur').textContent=(sv!=null&&ev!=null&&ev>sv)?('= '+durText(ev-sv)):'';};
@@ -99,6 +99,12 @@ function addSegment(start='',end=''){const card=document.createElement('div');ca
       else{if(e&&String(e.inputType||'').startsWith('delete')&&d===prevD&&d.length)d=d.slice(0,-1);inp.value=digitsToTime(d);}
       inp.dataset.prev=inp.value;refresh();};});
   refresh();
+  const cust=card.querySelector('.custom');cust.inputMode='numeric';cust.maxLength=5;
+  cust.oninput=()=>{const d=cust.value.replace(/\D/g,'').slice(0,4);cust.value=d.length<=2?d:d.slice(0,2)+':'+d.slice(2);};
+  card.querySelector('.custom-add').onclick=()=>{const add=parseT(cust.value);if(!add){$('status').textContent='Custom time bharo, jaise 10:12 matlab 10 min 12 sec.';cust.focus();return;}
+    const sv=parseT(card.querySelector('.s').value);if(sv==null){$('status').textContent='Pehle Start time bharo.';return;}
+    const ev=parseT(card.querySelector('.e').value);const base=(ev!=null&&ev>sv)?ev:sv;
+    card.querySelector('.e').value=fmt(base+add);card.querySelector('.e').dispatchEvent(new Event('input'));};
   card.querySelector('.remove').onclick=()=>{card.remove();renumber();};
   $('segments').append(card);renumber();}
 $('add').onclick=()=>addSegment();
@@ -115,16 +121,20 @@ $('start').onclick=async()=>{if(!video)return;
   $('start').disabled=true;$('all').hidden=true;
   try{const r=await req('/download',{url:video.url,title:video.title,height:Number($('height').value),segments});
     job=r.job;$('status').textContent='Downloading '+segments.length+' segment(s) at '+$('height').value+'p…';
-    clearInterval(timer);timer=setInterval(poll,1500);poll();
+    $('stop-all').hidden=false;clearInterval(timer);timer=setInterval(poll,1500);poll();
   }catch(e){$('status').textContent=e.message;$('start').disabled=false;}};
+document.addEventListener('click',async e=>{const b=e.target.closest('.stop-one');if(b&&job){b.disabled=true;try{await req('/stop/'+job+'/'+b.dataset.i,{});poll();}catch(err){$('status').textContent=err.message;}}});
+$('stop-all').onclick=async()=>{if(!job)return;$('stop-all').disabled=true;try{await req('/stop/'+job,{});$('status').textContent='Stopping all segments…';poll();}catch(e){$('status').textContent=e.message;}finally{$('stop-all').disabled=false;}};
 async function poll(){if(!job)return;try{const s=await req('/status/'+job);
   const cards=[...$('segments').children];
   s.segments.forEach((seg,i)=>{const st=cards[i]&&cards[i].querySelector('.st');if(!st)return;
     st.className='st '+(seg.status==='done'?'done':seg.status==='error'?'error':'');
-    st.innerHTML=seg.status==='done'?'<a href="#" class="saved" data-folder="'+seg.file.split('/')[0]+'" title="Saved in downloads/'+seg.file+'">✓ Saved in downloads/'+seg.file.split('/')[0]+'/ — open folder</a>'
+    st.innerHTML=(seg.status==='queued'||seg.status==='downloading')?seg.status+' <button type="button" class="stop-one" data-i="'+i+'">⏹ Stop</button>'
+      :seg.status==='stopped'?'Stopped'
+      :seg.status==='done'?'<a href="#" class="saved" data-folder="'+seg.file.split('/')[0]+'" title="Saved in downloads/'+seg.file+'">✓ Saved in downloads/'+seg.file.split('/')[0]+'/ — open folder</a>'
       :seg.status==='error'?('Failed: '+(seg.error||'error')):seg.status;});
   if(s.segments.every(x=>x.status==='done'||x.status==='error')){
-    clearInterval(timer);$('start').disabled=false;
+    clearInterval(timer);$('start').disabled=false;$('stop-all').hidden=true;
     const done=s.segments.filter(x=>x.status==='done').length;
     $('status').textContent='Done — '+done+'/'+s.segments.length+' segment(s) saved in downloads/'+(s.segments.find(x=>x.file)||{file:''}).file.split('/')[0]+'/. Add more segments and download again anytime.';
     if(done)$('all').hidden=false;}

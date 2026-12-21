@@ -97,13 +97,25 @@ def download_segment(job_id, index):
     height = job["height"]
     fmt = ("bv*[height<=%d][ext=mp4]+ba[ext=m4a]/b[height<=%d][ext=mp4]/bv*[height<=%d]+ba/b"
            % (height, height, height)) if height else "bv*+ba/b"
+    def hook(d):
+        with lock:
+            if seg.get("cancel") or job.get("cancel"):
+                raise RuntimeError("Stopped by user")
     opts = {"format": fmt, "merge_output_format": "mp4", "quiet": True, "no_warnings": True,
+            "progress_hooks": [hook], "retries": 3, "fragment_retries": 3,
             "outtmpl": str(out.with_suffix(".%(ext)s")),
             "download_ranges": download_range_func(None, [(seg["start"], seg["end"])]),
             "force_keyframes_at_cuts": True}
     try:
-        with ydl(opts) as y:
-            y.download([job["url"]])
+        for attempt in range(2):
+            try:
+                with ydl(opts) as y:
+                    y.download([job["url"]])
+                break
+            except Exception:
+                if attempt == 1 or seg.get("cancel") or job.get("cancel"):
+                    raise
+                time.sleep(3)
         found = sorted(folder.glob(out.stem + ".*"))
         found = [f for f in found if f.suffix not in (".part", ".ytdl")]
         if not found:
@@ -112,7 +124,10 @@ def download_segment(job_id, index):
             seg["status"] = "done"; seg["file"] = folder.name + "/" + found[0].name
     except Exception as e:
         with lock:
-            seg["status"] = "error"; seg["error"] = str(e)[-300:]
+            if seg.get("cancel") or job.get("cancel"):
+                seg["status"] = "stopped"; seg["error"] = None
+            else:
+                seg["status"] = "error"; seg["error"] = str(e)[-300:]
 
 
 @app.post("/download")
@@ -139,9 +154,40 @@ def download(body: dict):
                         "segments": segments, "created": time.time()}
     def run():
         for i in range(len(segments)):
+            with lock:
+                if jobs[job_id].get("cancel") or segments[i].get("cancel"):
+                    segments[i]["status"] = "stopped"; continue
             download_segment(job_id, i)
     threading.Thread(target=run, daemon=True).start()
     return {"job": job_id}
+
+
+@app.post("/stop/{job_id}")
+def stop_all(job_id: str):
+    with lock:
+        job = jobs.get(job_id)
+        if not job:
+            raise HTTPException(404, "Job not found.")
+        job["cancel"] = True
+        for seg in job["segments"]:
+            if seg["status"] in ("queued", "downloading"):
+                seg["cancel"] = True
+                if seg["status"] == "queued":
+                    seg["status"] = "stopped"
+    return {"ok": True}
+
+
+@app.post("/stop/{job_id}/{index}")
+def stop_one(job_id: str, index: int):
+    with lock:
+        job = jobs.get(job_id)
+        if not job or not 0 <= index < len(job["segments"]):
+            raise HTTPException(404, "Segment not found.")
+        seg = job["segments"][index]
+        seg["cancel"] = True
+        if seg["status"] == "queued":
+            seg["status"] = "stopped"
+    return {"ok": True}
 
 
 @app.get("/status/{job_id}")
